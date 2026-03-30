@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Math Quest: Legends</title>
+    
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#0f172a">
+    <link rel="icon" href="logo.png"> <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-database-compat.js"></script>
+
+    <style>
+        :root { --primary: #00ff88; --error: #ff4757; --bg: #0f172a; --panel: #1e293b; }
+        body { font-family: sans-serif; background: var(--bg); color: white; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; overflow: hidden; }
+        #game-box { background: var(--panel); padding: 2rem; border-radius: 20px; text-align: center; width: 90%; max-width: 400px; border: 2px solid #334155; }
+        .stats { display: flex; justify-content: space-between; margin-bottom: 1rem; color: var(--primary); font-weight: bold; }
+        h1 { font-size: 3rem; margin: 0.5rem 0; }
+        input { background: #334155; border: none; padding: 15px; border-radius: 10px; color: white; font-size: 1.2rem; width: 80%; text-align: center; outline: none; margin-bottom: 10px; }
+        button { background: var(--primary); color: #0f172a; border: none; padding: 15px; border-radius: 10px; font-weight: bold; cursor: pointer; width: 100%; font-size: 1rem; margin-top: 10px; }
+        
+        #leaderboard { margin-top: 20px; text-align: left; background: var(--bg); padding: 15px; border-radius: 10px; }
+        .entry { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #334155; font-size: 0.9rem; }
+        
+        /* 3. NEW LOGO & OVERLAY STYLES */
+        #game-logo { width: 100px; height: 100px; border-radius: 20px; margin-bottom: 15px; border: 3px solid var(--primary); box-shadow: 0 0 15px rgba(0,255,136,0.3); }
+        #start-screen, #overlay, #loading-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 20; padding: 20px; box-sizing: border-box; }
+        #start-screen { background: var(--bg); z-index: 15; }
+        #loading-screen { background: var(--bg); z-index: 30; }
+        #overlay { background: rgba(15, 23, 42, 0.98); z-index: 10; display: none; }
+        
+        .hidden { display: none !important; }
+        .shake { animation: shake 0.4s; }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-10px); } 75% { transform: translateX(10px); } }
+    </style>
+</head>
+<body>
+
+    <div id="loading-screen">
+        <img src="logo.png" id="game-logo" alt="Loading...">
+        <p style="color: var(--primary);">Connecting to cloud...</p>
+    </div>
+
+    <div id="start-screen" class="hidden">
+        <img src="logo.png" id="game-logo" alt="Logo">
+        <h2 style="color: var(--primary);">MATH QUEST</h2>
+        <p style="opacity:0.7; font-size:0.9rem;">Legends Edition</p>
+        <button onclick="startGame()" style="width: 80%;">PLAY NOW</button>
+    </div>
+
+    <div id="game-box">
+        <div class="stats">
+            <div>⏰ <span id="timer">30</span>s</div>
+            <div>⭐ <span id="score">0</span></div>
+        </div>
+        
+        <h1 id="question">--</h1>
+        <input type="number" id="answer" placeholder="?" autofocus>
+        <button onclick="check()">SUBMIT</button>
+
+        <div id="leaderboard">
+            <div style="text-align:center; color:var(--primary); font-weight:bold; margin-bottom:10px;">GLOBAL TOP 5</div>
+            <div id="board-list">Fetching legends...</div>
+        </div>
+
+        <div id="overlay">
+            <h2 style="color: var(--error);">TIME'S UP!</h2>
+            <p id="final-display" style="font-size: 1.5rem;">Score: 0</p>
+            <input type="text" id="playerName" placeholder="Enter Your Name">
+            <button onclick="saveAndReset()">SAVE SCORE</button>
+        </div>
+    </div>
+
+    <script>
+        // --- 7. YOUR FIREBASE CONFIG (REPLACE THIS) ---
+        const firebaseConfig = {
+  apiKey: "AIzaSyDAwHdkDB57uU_1sb2OmiiovO2sFYB7Xfo",
+  authDomain: "mathquiz-babcb.firebaseapp.com",
+  databaseURL: "https://mathquiz-babcb-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "mathquiz-babcb",
+  storageBucket: "mathquiz-babcb.firebasestorage.app",
+  messagingSenderId: "1091526692486",
+  appId: "1:1091526692486:web:53a837d0b25e108e68cb07"
+};
+
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        // --- 8. GAME & LOGO LOGIC ---
+        let score = 0, timeLeft = 30, correctAnswer, timerInterval, isGameOver = false;
+
+        function startGame() {
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('answer').focus();
+            generateQuestion();
+            startTimer();
+        }
+
+        function generateQuestion() {
+            let n1 = Math.floor(Math.random() * 20) + 1;
+            let n2 = Math.floor(Math.random() * 20) + 1;
+            const ops = ['+', '-', '*'];
+            let op = ops[Math.floor(Math.random() * 2)];
+            if (score > 50) op = ops[Math.floor(Math.random() * 3)];
+
+            if (op === '+') correctAnswer = n1 + n2;
+            if (op === '-') { if (n1 < n2) [n1, n2] = [n2, n1]; correctAnswer = n1 - n2; }
+            if (op === '*') { n1 = Math.floor(Math.random() * 10) + 1; n2 = Math.floor(Math.random() * 10) + 1; correctAnswer = n1 * n2; }
+            document.getElementById('question').innerText = `${n1} ${op} ${n2}`;
+        }
+
+        function check() {
+            if (isGameOver) return;
+            const input = document.getElementById('answer');
+            if (parseInt(input.value) === correctAnswer) { score += 10; timeLeft += 2; } 
+            else { score = Math.max(0, score - 5); document.getElementById('game-box').classList.add('shake'); setTimeout(() => document.getElementById('game-box').classList.remove('shake'), 400); }
+            document.getElementById('score').innerText = score;
+            input.value = '';
+            generateQuestion();
+        }
+
+        function startTimer() {
+            timerInterval = setInterval(() => { timeLeft--; document.getElementById('timer').innerText = timeLeft; if (timeLeft <= 0) endGame(); }, 1000);
+        }
+
+        function endGame() {
+            isGameOver = true;
+            clearInterval(timerInterval);
+            document.getElementById('overlay').style.display = 'flex';
+            document.getElementById('final-display').innerText = `Score: ${score}`;
+        }
+
+        // --- 9. CLOUD FUNCTIONS & LOGO SYNC ---
+        function saveAndReset() {
+            const name = document.getElementById('playerName').value || "Anonymous";
+            database.ref('leaderboard').push({ name: name, score: score, timestamp: Date.now() });
+            score = 0; timeLeft = 30; isGameOver = false;
+            document.getElementById('score').innerText = "0";
+            document.getElementById('overlay').style.display = 'none';
+            document.getElementById('playerName').value = "";
+            document.getElementById('start-screen').classList.remove('hidden'); // Return to logo screen
+        }
+
+        // Listen for Realtime Updates and Hide Loading Screen
+        database.ref('leaderboard').on('value', (snapshot) => {
+            // FIREBASE CONNECTION IS ACTIVE. HIDE LOADING, SHOW START SCREEN.
+            document.getElementById('loading-screen').classList.add('hidden');
+            document.getElementById('start-screen').classList.remove('hidden');
+
+            const data = snapshot.val();
+            if (!data) { document.getElementById('board-list').innerText = "No legends yet!"; return; }
+            const boardArray = Object.values(data);
+            boardArray.sort((a, b) => b.score - a.score);
+            const top5 = boardArray.slice(0, 5);
+            document.getElementById('board-list').innerHTML = top5.map((entry, i) => `<div class="entry"><span>${i+1}. ${entry.name}</span><span style="color:var(--primary)">${entry.score}</span></div>`).join('');
+        });
+
+        document.getElementById('answer').addEventListener("keyup", (e) => { if (e.key === "Enter") check(); });
+    </script>
+</body>
+</html>
